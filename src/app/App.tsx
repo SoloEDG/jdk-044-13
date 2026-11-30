@@ -1,6 +1,11 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
-import type { Room, SearchEvent, SearchSession } from "../shared/types";
-import { createGameDocument } from "../shared/defaults";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type {
+  ResonatorMount,
+  Room,
+  SearchEvent,
+  SearchSession,
+} from "../shared/types";
+import { createGameDocument, resonators as resonatorStock } from "../shared/defaults";
 import { loadDocument, saveDocument } from "../shared/persistence";
 import {
   RoomPanel,
@@ -8,7 +13,14 @@ import {
   turnListener,
   toggleDoor,
 } from "../features/rooms";
-import { CluePanel, useAudioEngine } from "../features/clues";
+import {
+  CluePanel,
+  useAudioEngine,
+  mountLabel,
+  mountsAt,
+  SUPPRESS_WINDOW,
+} from "../features/clues";
+import type { SoundRecord } from "../features/clues";
 import {
   MovementPanel,
   startSession,
@@ -28,32 +40,90 @@ export function App() {
   const [session, setSession] = useState<SearchSession | null>(null);
   const [audioOn, setAudioOn] = useState(false);
   const [replayTime, setReplayTime] = useState<number | null>(null);
+  const [mounts, setMounts] = useState<Record<string, ResonatorMount>>({});
+  const [suppressing, setSuppressing] = useState(false);
+  const suppressTimer = useRef<number | null>(null);
   const challenge = doc.challenges[0],
     elapsed = useTimer(session?.status === "active", challenge.timeLimit),
     playing = session?.status === "active" && replayTime === null;
+
+  const flagSuppression = useCallback(() => {
+    setSuppressing(true);
+    if (suppressTimer.current !== null) clearTimeout(suppressTimer.current);
+    suppressTimer.current = window.setTimeout(
+      () => setSuppressing(false),
+      SUPPRESS_WINDOW * 1000,
+    );
+  }, []);
+
   const recordSound = useCallback(
-    (sourceId: string, occluded: boolean) => {
+    (record: SoundRecord) => {
+      if (session?.status !== "active") return;
+      setSession((previous) => {
+        if (!previous) return previous;
+        if (record.boosted) {
+          flagSuppression();
+          const where = record.mount
+            ? mountLabel(record.mount, room)
+            : "未知位置";
+          return appendEvent(
+            previous,
+            "resonance",
+            room,
+            `共鸣放大了带内脉冲（挂在${where}），随后 ${SUPPRESS_WINDOW}s 内压住弱线索`,
+            record.sourceId,
+            { resonatorId: record.resonatorId, mount: record.mount },
+          );
+        }
+        return appendEvent(
+          previous,
+          "sound",
+          room,
+          record.occluded ? "隔断后传来一声短音" : "听见一声清晰的短音",
+          record.sourceId,
+        );
+      });
+    },
+    [room, session?.status, flagSuppression],
+  );
+
+  const recordMasked = useCallback(
+    (record: SoundRecord) => {
       if (session?.status !== "active") return;
       setSession((previous) =>
         previous
           ? appendEvent(
               previous,
-              "sound",
+              "masked",
               room,
-              occluded ? "隔断后传来一声短音" : "听见一声清晰的短音",
-              sourceId,
+              "弱线索被上一记共鸣脉冲压住，没有听见",
+              record.sourceId,
             )
           : previous,
       );
     },
     [room, session?.status],
   );
-  const audio = useAudioEngine(room, audioOn && playing, recordSound);
+
+  const audio = useAudioEngine(
+    room,
+    audioOn && playing,
+    resonatorStock,
+    mounts,
+    recordSound,
+    recordMasked,
+  );
+
   const shown = useMemo(
     () =>
       replayTime !== null && session ? roomAt(session, room, replayTime) : room,
     [replayTime, session, room],
   );
+  const shownMounts = useMemo(
+    () => (replayTime !== null && session ? mountsAt(session, replayTime) : mounts),
+    [replayTime, session, mounts],
+  );
+
   useEffect(() => {
     saveDocument(doc);
   }, [doc]);
@@ -91,15 +161,96 @@ export function App() {
   function find(id: string) {
     if (!session || session.status !== "active") return;
     const r = attemptFind(room, session, id);
+    if (Object.keys(r.session.mounts).length < Object.keys(session.mounts).length)
+      audio.detach();
     setRoom(r.room);
     setSession(r.session);
+    setMounts(r.session.mounts);
     setDoc({
       ...doc,
       rooms: doc.rooms.map((v) => (v.id === room.id ? r.room : v)),
     });
   }
+  function confirmMounts(
+    next: Record<string, ResonatorMount>,
+    newlyBorrowed: string[],
+  ): string | null {
+    if (session?.status !== "active") return "开始挑战后才能拆借共鸣器";
+    const removed = Object.keys(mounts).some((id) => !next[id]);
+    if (removed) audio.detach();
+    setMounts(next);
+    setSession((prev) => {
+      if (!prev) return prev;
+      let updated = {
+        ...prev,
+        mounts: next,
+        borrowedIds: [...new Set([...prev.borrowedIds, ...newlyBorrowed])],
+      };
+      // 新增或改变的挂载（含拆下后重新挂载）都要留痕，回放才能还原挂载位置。
+      for (const [id, mount] of Object.entries(next)) {
+        const before = prev.mounts[id];
+        if (
+          !before ||
+          before.kind !== mount.kind ||
+          (before.kind === "item" &&
+            mount.kind === "item" &&
+            before.sourceId !== mount.sourceId)
+        ) {
+          updated = appendEvent(
+            updated,
+            "resonance",
+            room,
+            `确认挂载共鸣器：${mountLabel(mount, room)}`,
+            undefined,
+            { resonatorId: id, mount },
+          );
+        }
+      }
+      // 草稿中直接拆下的也要记录 null，并注明尾音继续衰减。
+      for (const id of Object.keys(prev.mounts)) {
+        if (!next[id]) {
+          updated = appendEvent(
+            updated,
+            "resonance",
+            room,
+            `拆下共鸣器，原共鸣尾音继续衰减；旧尾音不计入新命中`,
+            undefined,
+            { resonatorId: id, mount: null },
+          );
+        }
+      }
+      return updated;
+    });
+    return null;
+  }
+  function detach(resonatorId: string) {
+    if (session?.status !== "active") return;
+    const mount = mounts[resonatorId];
+    if (!mount) return;
+    audio.detach();
+    const next = Object.fromEntries(
+      Object.entries(mounts).filter(([id]) => id !== resonatorId),
+    );
+    setMounts(next);
+    setSession((prev) =>
+      prev
+        ? {
+            ...appendEvent(
+              prev,
+              "resonance",
+              room,
+              `拆下共鸣器，原共鸣尾音继续衰减；旧尾音不计入新命中`,
+              undefined,
+              { resonatorId, mount: null },
+            ),
+            mounts: next,
+          }
+        : prev,
+    );
+  }
   function start() {
     audio.start();
+    audio.reset();
     setRoom({
       ...room,
       listener: { x: 235, y: 275 },
@@ -109,6 +260,8 @@ export function App() {
     setSession(startSession(challenge));
     setReplayTime(null);
     setAudioOn(true);
+    setSuppressing(false);
+    setMounts({});
   }
   function hear() {
     audio.start();
@@ -236,6 +389,8 @@ export function App() {
             <ReviewPanel
               session={session?.status !== "active" ? session : null}
               onReplay={replay}
+              room={room}
+              resonators={resonatorStock}
             />
           </aside>
           <div className="center-stage">
@@ -245,6 +400,8 @@ export function App() {
               onMove={move}
               onFind={find}
               interactive={playing}
+              resonators={resonatorStock}
+              mounts={shownMounts}
             />
             <div className="stage-controls">
               <div className="transport">
@@ -300,6 +457,13 @@ export function App() {
                 audio.start();
                 setAudioOn(true);
               }}
+              resonators={resonatorStock}
+              mounts={mounts}
+              session={session}
+              onConfirm={confirmMounts}
+              onDetach={detach}
+              suppressing={suppressing}
+              locked={!playing}
             />
             <section className="card room-notes">
               <div className="eyebrow">空间记录</div>

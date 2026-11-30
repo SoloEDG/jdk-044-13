@@ -1,4 +1,9 @@
-import type { Room, SearchSession } from "../../../shared/types";
+import type {
+  Resonator,
+  ResonatorMount,
+  Room,
+  SearchSession,
+} from "../../../shared/types";
 import { RoomCanvas } from "./RoomCanvas";
 export function RoomPanel({
   room,
@@ -6,12 +11,16 @@ export function RoomPanel({
   onMove,
   onFind,
   interactive,
+  resonators,
+  mounts,
 }: {
   room: Room;
   session: SearchSession | null;
   onMove: (x: number, y: number) => void;
   onFind: (id: string) => void;
   interactive: boolean;
+  resonators: Resonator[];
+  mounts: Record<string, ResonatorMount>;
 }) {
   return (
     <section className="room-panel">
@@ -34,6 +43,8 @@ export function RoomPanel({
         onMove={onMove}
         onFind={onFind}
         interactive={interactive}
+        resonators={resonators}
+        mounts={mounts}
       />
       <div className="map-legend">
         <span>
@@ -47,6 +58,10 @@ export function RoomPanel({
         <span>
           <i className="wall-line" />
           隔断 / 遮挡
+        </span>
+        <span>
+          <i className="resonator-dot" />
+          共鸣器挂载点
         </span>
         <small>点击地面移动，双击近处物件尝试拾取</small>
       </div>

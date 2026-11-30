@@ -1,4 +1,4 @@
-import type { Challenge, GameDocument, Room } from "./types";
+import type { Challenge, GameDocument, Resonator, Room } from "./types";
 const walls: Room["walls"] = [
   {
     id: "n",
@@ -71,6 +71,23 @@ const walls: Room["walls"] = [
     material: "glass",
     door: false,
     open: false,
+  },
+];
+/** 可拆借的共鸣器库存：两件，共鸣带互不重叠，各自只放大带内脉冲。 */
+export const resonators: Resonator[] = [
+  {
+    id: "res-low",
+    name: "低鸣腔",
+    color: "#c98a52",
+    bandLow: 300,
+    bandHigh: 460,
+  },
+  {
+    id: "res-high",
+    name: "高频哨",
+    color: "#7fae8f",
+    bandLow: 800,
+    bandHigh: 980,
   },
 ];
 export const initialRoom: Room = {

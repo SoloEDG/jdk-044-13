@@ -1,6 +1,7 @@
 import type {
   Challenge,
   Point,
+  ResonatorMount,
   Room,
   SearchEvent,
   SearchSession,
@@ -14,6 +15,8 @@ export function startSession(challenge: Challenge): SearchSession {
     events: [],
     foundIds: [],
     status: "active",
+    mounts: {},
+    borrowedIds: [],
   };
 }
 export function appendEvent(
@@ -22,6 +25,7 @@ export function appendEvent(
   room: Room,
   detail: string,
   sourceId?: string,
+  meta?: { resonatorId?: string; mount?: ResonatorMount | null },
 ): SearchSession {
   return {
     ...session,
@@ -35,6 +39,8 @@ export function appendEvent(
         heading: room.heading,
         detail,
         sourceId,
+        resonatorId: meta?.resonatorId,
+        mount: meta?.mount,
       },
     ],
   };

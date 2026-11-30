@@ -10,3 +10,8 @@ export function clueObservation(gain: number, occluded: boolean) {
   if (gain > 0.45) return "近处 / 清晰";
   return "中等距离";
 }
+export function resonanceObservation(boosted: boolean, inBand: boolean) {
+  if (boosted) return "共鸣放大 · 带内脉冲";
+  if (inBand) return "在共鸣带内";
+  return "不在共鸣带内";
+}

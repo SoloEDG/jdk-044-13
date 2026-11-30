@@ -1,11 +1,18 @@
 import { useEffect, useRef } from "react";
-import type { Room, SearchSession } from "../../../shared/types";
+import type {
+  Resonator,
+  ResonatorMount,
+  Room,
+  SearchSession,
+} from "../../../shared/types";
 interface Props {
   room: Room;
   session: SearchSession | null;
   onMove: (x: number, y: number) => void;
   onFind: (id: string) => void;
   interactive: boolean;
+  resonators: Resonator[];
+  mounts: Record<string, ResonatorMount>;
 }
 export function RoomCanvas({
   room,
@@ -13,6 +20,8 @@ export function RoomCanvas({
   onMove,
   onFind,
   interactive,
+  resonators,
+  mounts,
 }: Props) {
   const ref = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
@@ -73,6 +82,30 @@ export function RoomCanvas({
         ctx.fillText("✓", source.position.x * z - 4, source.position.y * z + 4);
       }
     }
+    for (const [resonatorId, mount] of Object.entries(mounts)) {
+      const resonator = resonators.find((r) => r.id === resonatorId);
+      if (!resonator) continue;
+      const anchor =
+        mount.kind === "player"
+          ? room.listener
+          : room.sources.find((s) => s.id === mount.sourceId)?.position;
+      if (!anchor) continue;
+      const size = 7 * z;
+      ctx.save();
+      ctx.translate(anchor.x * z, anchor.y * z);
+      ctx.rotate(Math.PI / 4);
+      ctx.strokeStyle = resonator.color;
+      ctx.lineWidth = 2;
+      ctx.strokeRect(-size / 2, -size / 2, size, size);
+      ctx.restore();
+      ctx.fillStyle = resonator.color;
+      ctx.font = "8px 'DM Mono', monospace";
+      ctx.fillText(
+        mount.kind === "player" ? "共鸣·身" : "共鸣·物",
+        anchor.x * z + 9,
+        anchor.y * z - 8,
+      );
+    }
     ctx.save();
     ctx.translate(room.listener.x * z, room.listener.y * z);
     ctx.rotate(room.heading);
@@ -103,7 +136,7 @@ export function RoomCanvas({
         ctx.stroke();
       }
     }
-  }, [room, session]);
+  }, [room, session, resonators, mounts]);
   return (
     <canvas
       ref={ref}
